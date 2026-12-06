@@ -275,7 +275,7 @@ public class MainActivity extends Activity {
             }).setNegativeButton("إلغاء",null).show();
     }
     private void sliceImage(File sheet,int rows,int cols)throws Exception{
-        if(rows<1||cols<1||rows*cols>256)throw new IOException("الحد الأقصى 256 إطارًا");
+        if(rows<1||cols<1||rows>256||cols>256||(long)rows*(long)cols>256L)throw new IOException("الحد الأقصى 256 إطارًا");
         BitmapFactory.Options bounds=new BitmapFactory.Options();bounds.inJustDecodeBounds=true;
         BitmapFactory.decodeFile(sheet.getAbsolutePath(),bounds);
         if(bounds.outWidth<=0||bounds.outHeight<=0)throw new IOException("الصورة غير صالحة");
@@ -329,7 +329,7 @@ public class MainActivity extends Activity {
     }
     private void loadWorld(){
         File f=new File(projectDir,"world.json");if(!f.exists())return;
-        placed.clear();
+        placed.clear();selectedIndex=-1;selectedPath=null;
         try{
             byte[] data=new byte[(int)Math.min(f.length(),2*1024*1024)];FileInputStream in=new FileInputStream(f);
             int off=0,n;while(off<data.length&&(n=in.read(data,off,data.length-off))>0)off+=n;in.close();
