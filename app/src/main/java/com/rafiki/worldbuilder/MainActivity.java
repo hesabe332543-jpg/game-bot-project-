@@ -33,6 +33,7 @@ public class MainActivity extends Activity {
     private int selectedIndex=-1;
     private int cell=64;
     private boolean showGrid=true;
+    private boolean snapToGrid=true;
     private int worldColor=Color.rgb(27,39,37);
     private boolean dirty=false;
 
@@ -82,6 +83,9 @@ public class MainActivity extends Activity {
         toolbar.addView(makeButton("استيراد ZIP",()->pickZip()));
         toolbar.addView(makeButton("إضافة صورة",()->pickImage()));
         toolbar.addView(makeButton("العناصر",()->showAssets()));
+        toolbar.addView(makeButton("الطبقات",()->showLayers()));
+        toolbar.addView(makeButton("محاذاة",()->toggleSnap()));
+        toolbar.addView(makeButton("مسح العالم",()->clearWorld()));
         toolbar.addView(makeButton("تقطيع Sprite",()->sliceSpriteSheet()));
         toolbar.addView(makeButton("الخلفية",()->cycleBackground()));
         toolbar.addView(makeButton("تكرار",()->duplicateSelected()));
@@ -250,6 +254,24 @@ public class MainActivity extends Activity {
         selectedPath=selectedIndex<0?null:placed.get(selectedIndex).path;changed();note("تم حذف العنصر المحدد.");
     }
     private void toggleGrid(){showGrid=!showGrid;if(world!=null)world.invalidate();note(showGrid?"تم إظهار الشبكة.":"تم إخفاء الشبكة.");}
+    private void toggleSnap(){snapToGrid=!snapToGrid;note(snapToGrid?"تم تفعيل محاذاة العناصر إلى الشبكة.":"تم إيقاف محاذاة الشبكة.");}
+    private void showLayers(){
+        if(placed.isEmpty()){note("لا توجد عناصر في العالم بعد.");return;}
+        String[] names=new String[placed.size()];
+        for(int i=0;i<placed.size();i++){Placed p=placed.get(placed.size()-1-i);File f=assetFile(p.path);
+            names[i]=(p.visible?"● ":"○ ")+(f==null?p.path:f.getName());}
+        new AlertDialog.Builder(this).setTitle("الطبقات — اضغط لاختيار عنصر")
+            .setItems(names,(d,which)->{selectedIndex=placed.size()-1-which;selectedPath=placed.get(selectedIndex).path;
+                world.invalidate();note("تم تحديد الطبقة: "+names[which]);})
+            .setNegativeButton("إغلاق",null).show();
+    }
+    private void clearWorld(){
+        if(placed.isEmpty()){note("العالم فارغ بالفعل.");return;}
+        new AlertDialog.Builder(this).setTitle("مسح العالم")
+            .setMessage("هل تريد إزالة جميع العناصر الموضوعة؟ لن تُحذف الصور المستوردة.")
+            .setPositiveButton("مسح",(d,w)->{pushUndo();placed.clear();selectedIndex=-1;selectedPath=null;changed();note("تم مسح العناصر. الصور الأصلية ما زالت محفوظة.");})
+            .setNegativeButton("إلغاء",null).show();
+    }
     private void cycleBackground(){
         if(worldColor==Color.rgb(27,39,37))worldColor=Color.rgb(46,57,76);
         else if(worldColor==Color.rgb(46,57,76))worldColor=Color.rgb(91,73,48);
@@ -317,7 +339,7 @@ public class MainActivity extends Activity {
     }
     private JSONObject serializeWorld()throws Exception{
         JSONObject obj=new JSONObject();obj.put("format","rafiki-world");obj.put("version",2);
-        obj.put("name",projectName);obj.put("grid",showGrid);obj.put("background",worldColor);obj.put("objects",serializeObjects());return obj;
+        obj.put("name",projectName);obj.put("grid",showGrid);obj.put("snap",snapToGrid);obj.put("background",worldColor);obj.put("objects",serializeObjects());return obj;
     }
     private void saveWorld(){
         try{saveWorldToDisk();dirty=false;updateProjectLabel();note("تم حفظ العالم على الهاتف.");}
@@ -334,7 +356,7 @@ public class MainActivity extends Activity {
             byte[] data=new byte[(int)Math.min(f.length(),2*1024*1024)];FileInputStream in=new FileInputStream(f);
             int off=0,n;while(off<data.length&&(n=in.read(data,off,data.length-off))>0)off+=n;in.close();
             JSONObject obj=new JSONObject(new String(data,0,off,"UTF-8"));
-            projectName=obj.optString("name","عالمي");showGrid=obj.optBoolean("grid",true);worldColor=obj.optInt("background",Color.rgb(27,39,37));
+            projectName=obj.optString("name","عالمي");showGrid=obj.optBoolean("grid",true);snapToGrid=obj.optBoolean("snap",true);worldColor=obj.optInt("background",Color.rgb(27,39,37));
             JSONArray arr=obj.optJSONArray("objects");if(arr!=null)for(int i=0;i<arr.length();i++){
                 JSONObject o=arr.optJSONObject(i);if(o==null)continue;String path=o.optString("asset","");
                 if(assetFile(path)==null)continue;Placed p=new Placed(path,(float)o.optDouble("x",0),(float)o.optDouble("y",0));
@@ -475,7 +497,10 @@ public class MainActivity extends Activity {
                 lastX=x;lastY=y;invalidate();return true;
             }
             if(action==MotionEvent.ACTION_UP){
-                if(draggingObject&&movingIndex>=0){note("تم تحديد العنصر وتحريكه. اضغط حفظ للاحتفاظ بالتغييرات.");}
+                if(draggingObject&&movingIndex>=0){
+                    if(snapToGrid&&movingIndex<placed.size()){Placed p=placed.get(movingIndex);p.x=Math.max(0,Math.round(p.x));p.y=Math.max(0,Math.round(p.y));}
+                    invalidate();note("تم تحديد العنصر وتحريكه. اضغط حفظ للاحتفاظ بالتغييرات.");
+                }
                 else if(panning&&Math.abs(event.getX()-startX)<dp(8)&&Math.abs(event.getY()-startY)<dp(8)){
                     selectedIndex=-1;selectedPath=null;invalidate();
                 }
