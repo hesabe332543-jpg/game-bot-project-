@@ -33,6 +33,7 @@ public class MainActivity extends Activity {
     private int selectedIndex=-1;
     private int cell=64;
     private boolean showGrid=true;
+    private int worldColor=Color.rgb(27,39,37);
     private boolean dirty=false;
 
     private static class Placed {
@@ -81,6 +82,8 @@ public class MainActivity extends Activity {
         toolbar.addView(makeButton("استيراد ZIP",()->pickZip()));
         toolbar.addView(makeButton("إضافة صورة",()->pickImage()));
         toolbar.addView(makeButton("العناصر",()->showAssets()));
+        toolbar.addView(makeButton("تقطيع Sprite",()->sliceSpriteSheet()));
+        toolbar.addView(makeButton("الخلفية",()->cycleBackground()));
         toolbar.addView(makeButton("تكرار",()->duplicateSelected()));
         toolbar.addView(makeButton("للأمام",()->moveLayer(1)));
         toolbar.addView(makeButton("للخلف",()->moveLayer(-1)));
@@ -126,7 +129,7 @@ public class MainActivity extends Activity {
         try{
             if(request==REQ_ZIP){
                 try{getContentResolver().takePersistableUriPermission(uri,Intent.FLAG_GRANT_READ_URI_PERMISSION);}catch(Exception ignored){}
-                int count=importZip(uri); scanAssets(); showAssets();
+                int count=importZip(uri); scanAssets(); loadWorld(); showAssets();
                 note("اكتمل الاستيراد: "+count+" ملفًا. اختر عنصرًا من قائمة العناصر.");
             }else if(request==REQ_IMAGE){
                 String ext=extension(displayName(uri)); if(!isImageExt(ext))ext=".img";
@@ -247,6 +250,57 @@ public class MainActivity extends Activity {
         selectedPath=selectedIndex<0?null:placed.get(selectedIndex).path;changed();note("تم حذف العنصر المحدد.");
     }
     private void toggleGrid(){showGrid=!showGrid;if(world!=null)world.invalidate();note(showGrid?"تم إظهار الشبكة.":"تم إخفاء الشبكة.");}
+    private void cycleBackground(){
+        if(worldColor==Color.rgb(27,39,37))worldColor=Color.rgb(46,57,76);
+        else if(worldColor==Color.rgb(46,57,76))worldColor=Color.rgb(91,73,48);
+        else worldColor=Color.rgb(27,39,37);
+        changed();note("تم تغيير لون خلفية مساحة العمل.");
+    }
+    private void sliceSpriteSheet(){
+        scanAssets();if(assets.isEmpty()){note("أضف صورة ورقة الإطارات أولًا.");return;}
+        String[] names=new String[assets.size()];for(int i=0;i<assets.size();i++)names[i]=assets.get(i).getName();
+        new AlertDialog.Builder(this).setTitle("اختر ورقة الإطارات")
+            .setItems(names,(d,which)->showSliceOptions(assets.get(which))).setNegativeButton("إلغاء",null).show();
+    }
+    private void showSliceOptions(File sheet){
+        LinearLayout panel=new LinearLayout(this);panel.setOrientation(1);panel.setPadding(dp(18),dp(8),dp(18),0);
+        EditText rows=new EditText(this);rows.setHint("عدد الصفوف");rows.setInputType(2);rows.setText("1");
+        EditText cols=new EditText(this);cols.setHint("عدد الأعمدة");cols.setInputType(2);cols.setText("4");
+        panel.addView(rows);panel.addView(cols);
+        new AlertDialog.Builder(this).setTitle("تقطيع ورقة الإطارات").setMessage("سيتم حفظ كل إطار كصورة منفصلة.")
+            .setView(panel).setPositiveButton("تقطيع",(d,w)->{
+                try{int r=Integer.parseInt(rows.getText().toString()),c=Integer.parseInt(cols.getText().toString());
+                    sliceImage(sheet,r,c);
+                }catch(Exception e){note("أدخل عدد صفوف وأعمدة صحيحًا.");}
+            }).setNegativeButton("إلغاء",null).show();
+    }
+    private void sliceImage(File sheet,int rows,int cols)throws Exception{
+        if(rows<1||cols<1||rows*cols>256)throw new IOException("الحد الأقصى 256 إطارًا");
+        BitmapFactory.Options bounds=new BitmapFactory.Options();bounds.inJustDecodeBounds=true;
+        BitmapFactory.decodeFile(sheet.getAbsolutePath(),bounds);
+        if(bounds.outWidth<=0||bounds.outHeight<=0)throw new IOException("الصورة غير صالحة");
+        BitmapFactory.Options opts=new BitmapFactory.Options();opts.inSampleSize=1;
+        while(bounds.outWidth/opts.inSampleSize>2048||bounds.outHeight/opts.inSampleSize>2048)opts.inSampleSize*=2;
+        opts.inPreferredConfig=Bitmap.Config.ARGB_8888;
+        Bitmap source=BitmapFactory.decodeFile(sheet.getAbsolutePath(),opts);
+        if(source==null)throw new IOException("تعذر قراءة ورقة الإطارات");
+        int fw=source.getWidth()/cols,fh=source.getHeight()/rows;
+        if(fw<1||fh<1){source.recycle();throw new IOException("عدد الصفوف أو الأعمدة أكبر من الصورة");}
+        File folder=new File(projectDir,"sprites/"+sheet.getName().replaceAll("\\.[^.]+$",""));
+        if(!folder.exists())folder.mkdirs();
+        int index=0;
+        try{
+            for(int y=0;y<rows;y++)for(int x=0;x<cols;x++){
+                int width=(x==cols-1)?source.getWidth()-x*fw:fw;
+                int height=(y==rows-1)?source.getHeight()-y*fh:fh;
+                Bitmap frame=Bitmap.createBitmap(source,x*fw,y*fh,width,height);
+                File out=new File(folder,String.format(Locale.US,"frame_%03d.png",index++));
+                FileOutputStream stream=new FileOutputStream(out);
+                try{frame.compress(Bitmap.CompressFormat.PNG,100,stream);}finally{stream.close();if(frame!=source)frame.recycle();}
+            }
+        }finally{source.recycle();}
+        scanAssets();note("تم تقطيع ورقة الإطارات إلى "+index+" صورة منفصلة.");
+    }
     private void renameWorld(){
         EditText input=new EditText(this);input.setSingleLine(true);input.setText(projectName);
         new AlertDialog.Builder(this).setTitle("اسم العالم").setView(input)
@@ -263,7 +317,7 @@ public class MainActivity extends Activity {
     }
     private JSONObject serializeWorld()throws Exception{
         JSONObject obj=new JSONObject();obj.put("format","rafiki-world");obj.put("version",2);
-        obj.put("name",projectName);obj.put("grid",showGrid);obj.put("objects",serializeObjects());return obj;
+        obj.put("name",projectName);obj.put("grid",showGrid);obj.put("background",worldColor);obj.put("objects",serializeObjects());return obj;
     }
     private void saveWorld(){
         try{saveWorldToDisk();dirty=false;updateProjectLabel();note("تم حفظ العالم على الهاتف.");}
@@ -275,11 +329,12 @@ public class MainActivity extends Activity {
     }
     private void loadWorld(){
         File f=new File(projectDir,"world.json");if(!f.exists())return;
+        placed.clear();
         try{
             byte[] data=new byte[(int)Math.min(f.length(),2*1024*1024)];FileInputStream in=new FileInputStream(f);
             int off=0,n;while(off<data.length&&(n=in.read(data,off,data.length-off))>0)off+=n;in.close();
             JSONObject obj=new JSONObject(new String(data,0,off,"UTF-8"));
-            projectName=obj.optString("name","عالمي");showGrid=obj.optBoolean("grid",true);
+            projectName=obj.optString("name","عالمي");showGrid=obj.optBoolean("grid",true);worldColor=obj.optInt("background",Color.rgb(27,39,37));
             JSONArray arr=obj.optJSONArray("objects");if(arr!=null)for(int i=0;i<arr.length();i++){
                 JSONObject o=arr.optJSONObject(i);if(o==null)continue;String path=o.optString("asset","");
                 if(assetFile(path)==null)continue;Placed p=new Placed(path,(float)o.optDouble("x",0),(float)o.optDouble("y",0));
@@ -294,7 +349,7 @@ public class MainActivity extends Activity {
     }
     private void restoreSnapshot(String value){
         try{
-            JSONObject obj=new JSONObject(value);projectName=obj.optString("name","عالمي");showGrid=obj.optBoolean("grid",true);
+            JSONObject obj=new JSONObject(value);projectName=obj.optString("name","عالمي");showGrid=obj.optBoolean("grid",true);worldColor=obj.optInt("background",Color.rgb(27,39,37));
             placed.clear();JSONArray a=obj.optJSONArray("objects");
             if(a!=null)for(int i=0;i<a.length();i++){JSONObject o=a.getJSONObject(i);String path=o.optString("asset","");
                 if(assetFile(path)==null)continue;Placed p=new Placed(path,(float)o.optDouble("x",0),(float)o.optDouble("y",0));
@@ -368,7 +423,7 @@ public class MainActivity extends Activity {
             });
         }
         @Override protected void onDraw(Canvas canvas){
-            super.onDraw(canvas);canvas.drawColor(Color.rgb(27,39,37));
+            super.onDraw(canvas);canvas.drawColor(worldColor);
             canvas.save();canvas.translate(cameraX,cameraY);canvas.scale(zoom,zoom);
             float step=cell;float left=-cameraX/zoom,top=-cameraY/zoom;
             float right=(getWidth()-cameraX)/zoom,bottom=(getHeight()-cameraY)/zoom;
