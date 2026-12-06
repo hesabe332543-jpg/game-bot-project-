@@ -159,11 +159,11 @@ public class MainActivity extends Activity {
         InputStream raw=getContentResolver().openInputStream(uri);
         if(raw==null)throw new IOException("تعذر فتح ZIP");
         ZipInputStream zin=new ZipInputStream(new BufferedInputStream(raw));
-        byte[] buf=new byte[8192]; int count=0; long total=0;
+        byte[] buf=new byte[8192]; int count=0, entries=0; long total=0;
         try{
             ZipEntry entry;
             while((entry=zin.getNextEntry())!=null){
-                if(++count>MAX_ZIP_ENTRIES)throw new IOException("الحزمة تحتوي ملفات كثيرة جدًا");
+                if(++entries>MAX_ZIP_ENTRIES)throw new IOException("الحزمة تحتوي ملفات كثيرة جدًا");
                 String name=entry.getName().replace('\\','/');
                 if(entry.isDirectory()){zin.closeEntry();continue;}
                 if(name.startsWith("/")||name.contains("../")||name.equals("..")||name.startsWith("..\\")){
@@ -185,6 +185,7 @@ public class MainActivity extends Activity {
                         os.write(buf,0,n);
                     }
                 }finally{os.close();}
+                count++;
                 zin.closeEntry();
             }
         }finally{zin.close();}
@@ -336,13 +337,17 @@ public class MainActivity extends Activity {
         BitmapFactory.decodeFile(f.getAbsolutePath(),bounds);
         if(bounds.outWidth<=0||bounds.outHeight<=0)return null;
         BitmapFactory.Options opts=new BitmapFactory.Options();opts.inSampleSize=1;
-        while(bounds.outWidth/opts.inSampleSize>1024||bounds.outHeight/opts.inSampleSize>1024)opts.inSampleSize*=2;
+        while(bounds.outWidth/opts.inSampleSize>512||bounds.outHeight/opts.inSampleSize>512)opts.inSampleSize*=2;
         opts.inPreferredConfig=Bitmap.Config.RGB_565;
         Bitmap b=BitmapFactory.decodeFile(f.getAbsolutePath(),opts);
-        if(b!=null){if(bitmapCache.size()>60)clearBitmapCache();bitmapCache.put(path,b);}return b;
+        if(b!=null){if(bitmapCache.size()>12)clearBitmapCache();bitmapCache.put(path,b);}return b;
     }
     private void clearBitmapCache(){for(Bitmap b:bitmapCache.values())if(b!=null&&!b.isRecycled())b.recycle();bitmapCache.clear();}
 
+    @Override protected void onPause(){
+        super.onPause();
+        try{saveWorldToDisk();}catch(Exception ignored){}
+    }
     @Override protected void onDestroy(){super.onDestroy();clearBitmapCache();}
 
     private class WorldView extends View{
