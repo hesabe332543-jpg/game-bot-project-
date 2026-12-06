@@ -371,7 +371,7 @@ public class MainActivity extends Activity {
     }
     private void restoreSnapshot(String value){
         try{
-            JSONObject obj=new JSONObject(value);projectName=obj.optString("name","عالمي");showGrid=obj.optBoolean("grid",true);worldColor=obj.optInt("background",Color.rgb(27,39,37));
+            JSONObject obj=new JSONObject(value);projectName=obj.optString("name","عالمي");showGrid=obj.optBoolean("grid",true);snapToGrid=obj.optBoolean("snap",true);worldColor=obj.optInt("background",Color.rgb(27,39,37));
             placed.clear();JSONArray a=obj.optJSONArray("objects");
             if(a!=null)for(int i=0;i<a.length();i++){JSONObject o=a.getJSONObject(i);String path=o.optString("asset","");
                 if(assetFile(path)==null)continue;Placed p=new Placed(path,(float)o.optDouble("x",0),(float)o.optDouble("y",0));
